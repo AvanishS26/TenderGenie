@@ -47,5 +47,5 @@ def main() -> None:
         print(f"Error creating inventory: {e}")
 
 
-if __name__ == "__main__":
-    main()
+
+main()
