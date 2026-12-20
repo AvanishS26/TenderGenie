@@ -1,0 +1,10 @@
+Image: CPPP_CPPP5_page_003.png
+
+Question:
+What important tender-related information is explicitly visible on this page?
+
+Answer:
+BOQ_986220.xls 356.5
+
+Inference Time: 2.51 seconds
+Peak GPU Memory: 1.44 GB

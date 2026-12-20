@@ -1,0 +1,10 @@
+Image: GeM_Gem4_page_007.png
+
+Question:
+What important tender-related information is explicitly visible on this page?
+
+Answer:
+7 / 12
+
+Inference Time: 1.10 seconds
+Peak GPU Memory: 1.33 GB

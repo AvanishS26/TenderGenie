@@ -1,0 +1,10 @@
+Image: CPPP_CPPP4_page_003.png
+
+Question:
+What important tender-related information is explicitly visible on this page?
+
+Answer:
+23-Dec-2026 11:00 AM
+
+Inference Time: 2.80 seconds
+Peak GPU Memory: 1.44 GB

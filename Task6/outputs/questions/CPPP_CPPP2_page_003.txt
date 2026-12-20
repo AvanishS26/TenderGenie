@@ -1,0 +1,16 @@
+Image: CPPP_CPPP2_page_003.png
+
+Question:
+What important tender-related information is explicitly visible on this page?
+
+Answer:
+1. Tender Documents
+2. BidDoc
+3. BOQ_986251.xls
+4. BQ
+5. 240
+6. Executive Engineer R n B Karimnagar
+7. O o Executive Engineer R n B Karimnagar
+
+Inference Time: 3.32 seconds
+Peak GPU Memory: 1.44 GB
