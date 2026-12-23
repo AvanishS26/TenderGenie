@@ -1,0 +1,20 @@
+{
+    "method": "QLoRA",
+    "trainable_parameters": 540672,
+    "total_parameters": 315660160,
+    "peak_gpu_memory_gb": 2.365482807159424,
+    "average_optimizer_step_time_seconds": 0.00445398333332984,
+    "training_losses": [
+        0.8401926484435125,
+        0.61297594585589,
+        0.4192517042608189
+    ],
+    "validation_loss": 0.4707245820525613,
+    "epochs": 3,
+    "batch_size": 2,
+    "gradient_accumulation": 4,
+    "learning_rate": 0.0002,
+    "training_examples": 62,
+    "validation_examples": 19,
+    "loss_type": "assistant_answer_only"
+}

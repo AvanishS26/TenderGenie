@@ -1,0 +1,20 @@
+{
+    "method": "LoRA",
+    "trainable_parameters": 540672,
+    "total_parameters": 494573440,
+    "peak_gpu_memory_gb": 2.177248477935791,
+    "average_optimizer_step_time_seconds": 0.004332187500011742,
+    "training_losses": [
+        0.744611916775094,
+        0.5378470548337564,
+        0.37771538177267056
+    ],
+    "validation_loss": 0.41683198822968043,
+    "epochs": 3,
+    "batch_size": 2,
+    "gradient_accumulation": 4,
+    "learning_rate": 0.0002,
+    "training_examples": 62,
+    "validation_examples": 19,
+    "loss_type": "assistant_answer_only"
+}
