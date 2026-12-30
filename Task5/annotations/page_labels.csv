@@ -2,9 +2,9 @@ source,tender_id,page_number,image_path,label
 CPPP,CPPP1,1,rendered_pages\CPPP\CPPP1\page_001.png,clean_text
 CPPP,CPPP1,2,rendered_pages\CPPP\CPPP1\page_002.png,clean_text
 CPPP,CPPP1,3,rendered_pages\CPPP\CPPP1\page_003.png,clean_text
-CPPP,CPPP2,1,rendered_pages\CPPP\CPPP2\page_001.png,clean_text
-CPPP,CPPP2,2,rendered_pages\CPPP\CPPP2\page_002.png,clean_text
-CPPP,CPPP2,3,rendered_pages\CPPP\CPPP2\page_003.png,clean_text
+CPPP,CPPP2,1,rendered_pages/CPPP/CPPP2/page_001.png,clean_text
+CPPP,CPPP2,2,rendered_pages/CPPP/CPPP2/page_002.png,clean_text
+CPPP,CPPP2,3,rendered_pages/CPPP/CPPP2/page_003.png,clean_text
 CPPP,CPPP3,1,rendered_pages\CPPP\CPPP3\page_001.png,clean_text
 CPPP,CPPP3,2,rendered_pages\CPPP\CPPP3\page_002.png,clean_text
 CPPP,CPPP3,3,rendered_pages\CPPP\CPPP3\page_003.png,clean_text
