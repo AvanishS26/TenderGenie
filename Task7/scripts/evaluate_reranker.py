@@ -15,13 +15,22 @@ BASE_DIR = Path(__file__).resolve().parents[1]
 
 CHUNKS_FILE = BASE_DIR / "data" / "chunks.jsonl"
 QUESTIONS_FILE = BASE_DIR / "data" / "questions.csv"
-RESULTS_DIR = BASE_DIR / "results"
+MAPPING_FILE = BASE_DIR / "data" / "positive_chunk_mapping.csv"
 
+RESULTS_DIR = BASE_DIR / "results"
 RESULTS_DIR.mkdir(parents=True, exist_ok=True)
 
-MODEL_NAME = str(
-    BASE_DIR / "models" / "fine_tuned_reranker"
-)
+BASE_MODEL = "cross-encoder/ms-marco-MiniLM-L-6-v2"
+
+MODELS = {
+    "zero_shot": BASE_MODEL,
+    "original_fine_tuned": str(
+        BASE_DIR / "models" / "fine_tuned_reranker"
+    ),
+    "token350_fine_tuned": str(
+        BASE_DIR / "models" / "fine_tuned_reranker_token350"
+    )
+}
 
 TEST_TENDERS = {"Gem8", "Gem9", "Gem10"}
 
@@ -38,6 +47,8 @@ with open(CHUNKS_FILE, "r", encoding="utf-8") as file:
             chunks.append(json.loads(line))
 
 print(f"Loaded {len(chunks)} chunks.")
+
+chunk_ids = {chunk["chunk_id"] for chunk in chunks}
 
 
 # --------------------------------------------------
@@ -57,157 +68,257 @@ print(f"Loaded {len(questions)} test questions.")
 
 
 # --------------------------------------------------
-# 4. Load pretrained cross-encoder
+# 4. Load multi-positive mappings
 # --------------------------------------------------
 
-print("\nLoading pretrained cross-encoder...")
+positive_mapping = {}
 
-model = CrossEncoder(
-    MODEL_NAME,
-    device="cpu",
-    max_length=512
-)
+with open(MAPPING_FILE, "r", encoding="utf-8-sig", newline="") as file:
+    reader = csv.DictReader(file)
 
-print("Model loaded.")
-
-
-# --------------------------------------------------
-# 5. Evaluate each question
-# --------------------------------------------------
-
-question_results = []
+    for row in reader:
+        positive_mapping[row["question_id"]] = set(
+            chunk_id.strip()
+            for chunk_id in row["positive_chunk_ids"].split(";")
+            if chunk_id.strip()
+        )
 
 for question in questions:
-
     question_id = question["question_id"]
-    tender_id = question["tender_id"]
-    question_text = question["question"]
-    positive_chunk_id = question["positive_chunk_id"]
 
-    # Select chunks from the same tender.
-    candidate_chunks = chunks
+    if question_id not in positive_mapping:
+        raise ValueError(f"Missing positive mapping: {question_id}")
 
-    # Confirm that the positive chunk exists.
-    positive_ids = [
-        chunk["chunk_id"] for chunk in candidate_chunks
-    ]
+    missing = positive_mapping[question_id] - chunk_ids
 
-    if positive_chunk_id not in positive_ids:
+    if missing:
         raise ValueError(
-            f"Positive chunk {positive_chunk_id} "
-            f"not found for {question_id}"
+            f"Missing positive chunks for {question_id}: {missing}"
         )
 
-    # Create question-chunk pairs.
-    pairs = [
-        [question_text, chunk["text"]]
-        for chunk in candidate_chunks
-    ]
-
-    # Score all candidate pairs.
-    scores = model.predict(
-        pairs,
-        show_progress_bar=False
-    )
-
-    # Rank chunks by descending score.
-    ranked_chunks = sorted(
-        zip(candidate_chunks, scores),
-        key=lambda item: float(item[1]),
-        reverse=True
-    )
-
-    # Find the positive chunk's rank.
-    positive_rank = next(
-        rank
-        for rank, (chunk, score) in enumerate(
-            ranked_chunks, start=1
+    for positive_id in positive_mapping[question_id]:
+        matching_chunk = next(
+            chunk for chunk in chunks
+            if chunk["chunk_id"] == positive_id
         )
-        if chunk["chunk_id"] == positive_chunk_id
+
+        if matching_chunk["tender_id"] != question["tender_id"]:
+            raise ValueError(
+                f"Wrong-tender positive mapping: {positive_id}"
+            )
+
+print("Multi-positive mappings validated.")
+
+total_relevant = sum(
+    len(positive_mapping[q["question_id"]])
+    for q in questions
+)
+
+print(f"Total relevant test chunks: {total_relevant}")
+
+
+# --------------------------------------------------
+# 5. Evaluation function
+# --------------------------------------------------
+
+def evaluate_model(model_name, model_path):
+
+    print("\n" + "=" * 60)
+    print(f"Evaluating: {model_name}")
+    print("=" * 60)
+
+    model = CrossEncoder(
+        model_path,
+        device="cpu",
+        max_length=512
     )
 
-    recall_at_5 = 1 if positive_rank <= 5 else 0
+    question_results = []
 
-    reciprocal_rank_at_10 = (
-        1 / positive_rank if positive_rank <= 10 else 0
-    )
+    for question in questions:
 
-    ndcg_at_10 = (
-        1 / np.log2(positive_rank + 1)
-        if positive_rank <= 10 else 0
-    )
+        question_id = question["question_id"]
+        tender_id = question["tender_id"]
+        question_text = question["question"]
 
-    question_results.append({
-        "question_id": question_id,
-        "tender_id": tender_id,
-        "positive_chunk_id": positive_chunk_id,
-        "positive_rank": positive_rank,
-        "candidate_count": len(candidate_chunks),
-        "recall_at_5": recall_at_5,
-        "reciprocal_rank_at_10": reciprocal_rank_at_10,
-        "ndcg_at_10": ndcg_at_10
-    })
+        relevant_ids = positive_mapping[question_id]
 
-    print(
-        f"{question_id}: "
-        f"Positive rank = {positive_rank}/{len(candidate_chunks)}"
-    )
+        # Same-tender candidates only.
+        candidate_chunks = [
+            chunk for chunk in chunks
+            if chunk["tender_id"] == tender_id
+        ]
 
+        pairs = [
+            [question_text, chunk["text"]]
+            for chunk in candidate_chunks
+        ]
 
-# --------------------------------------------------
-# 6. Calculate overall metrics
-# --------------------------------------------------
+        scores = model.predict(
+            pairs,
+            show_progress_bar=False
+        )
 
-recall_5 = np.mean([
-    result["recall_at_5"]
-    for result in question_results
-])
+        ranked_chunks = sorted(
+            zip(candidate_chunks, scores),
+            key=lambda item: float(item[1]),
+            reverse=True
+        )
 
-mrr_10 = np.mean([
-    result["reciprocal_rank_at_10"]
-    for result in question_results
-])
+        ranked_ids = [
+            chunk["chunk_id"]
+            for chunk, score in ranked_chunks
+        ]
 
-ndcg_10 = np.mean([
-    result["ndcg_at_10"]
-    for result in question_results
-])
+        # Rank of every relevant chunk.
+        relevant_ranks = sorted(
+            ranked_ids.index(chunk_id) + 1
+            for chunk_id in relevant_ids
+        )
 
+        # Recall@5: fraction of relevant chunks in top 5.
+        retrieved_relevant = sum(
+            1 for chunk_id in ranked_ids[:5]
+            if chunk_id in relevant_ids
+        )
 
-# --------------------------------------------------
-# 7. Display results
-# --------------------------------------------------
+        recall_at_5 = (
+            retrieved_relevant / len(relevant_ids)
+        )
 
-print("\n" + "=" * 55)
-print("ZERO-SHOT CROSS-ENCODER EVALUATION")
-print("=" * 55)
+        # MRR@10: reciprocal rank of first relevant chunk.
+        first_relevant_rank = relevant_ranks[0]
 
-print(f"Test questions : {len(question_results)}")
-print(f"Recall@5       : {recall_5:.4f}")
-print(f"MRR@10         : {mrr_10:.4f}")
-print(f"NDCG@10        : {ndcg_10:.4f}")
+        reciprocal_rank_at_10 = (
+            1 / first_relevant_rank
+            if first_relevant_rank <= 10 else 0
+        )
 
+        # NDCG@10: multiple relevant chunks.
+        dcg = sum(
+            1 / np.log2(rank + 1)
+            for rank in relevant_ranks
+            if rank <= 10
+        )
 
-# --------------------------------------------------
-# 8. Save detailed results
-# --------------------------------------------------
+        ideal_relevant_count = min(len(relevant_ids), 10)
 
-output_file = RESULTS_DIR / "fine_tuned_results.json"
+        idcg = sum(
+            1 / np.log2(rank + 1)
+            for rank in range(1, ideal_relevant_count + 1)
+        )
 
-with open(output_file, "w", encoding="utf-8") as file:
-    json.dump(
-        {
-            "model": MODEL_NAME,
+        ndcg_at_10 = dcg / idcg if idcg > 0 else 0
+
+        question_results.append({
+            "question_id": question_id,
+            "tender_id": tender_id,
+            "relevant_chunk_ids": sorted(relevant_ids),
+            "relevant_ranks": relevant_ranks,
+            "candidate_count": len(candidate_chunks),
+            "recall_at_5": float(recall_at_5),
+            "reciprocal_rank_at_10": float(
+                reciprocal_rank_at_10
+            ),
+            "ndcg_at_10": float(ndcg_at_10)
+        })
+
+        print(
+            f"{question_id}: "
+            f"Relevant ranks = {relevant_ranks}, "
+            f"Recall@5 = {recall_at_5:.4f}"
+        )
+
+    metrics = {
+        "recall_at_5": float(np.mean([
+            result["recall_at_5"]
+            for result in question_results
+        ])),
+        "mrr_at_10": float(np.mean([
+            result["reciprocal_rank_at_10"]
+            for result in question_results
+        ])),
+        "ndcg_at_10": float(np.mean([
+            result["ndcg_at_10"]
+            for result in question_results
+        ]))
+    }
+
+    print("\nModel metrics:")
+    print(f"Recall@5 : {metrics['recall_at_5']:.4f}")
+    print(f"MRR@10   : {metrics['mrr_at_10']:.4f}")
+    print(f"NDCG@10  : {metrics['ndcg_at_10']:.4f}")
+
+    output_file = RESULTS_DIR / f"{model_name}_results.json"
+
+    with open(output_file, "w", encoding="utf-8") as file:
+        json.dump({
+            "model": model_name,
             "test_tenders": sorted(TEST_TENDERS),
-            "metrics": {
-                "recall_at_5": float(recall_5),
-                "mrr_at_10": float(mrr_10),
-                "ndcg_at_10": float(ndcg_10)
+            "candidate_scope": "same tender",
+            "candidate_chunk_count_total": len(chunks),
+            "test_question_count": len(questions),
+            "total_relevant_chunk_assignments": total_relevant,
+            "metric_definitions": {
+                "recall_at_5": "Fraction of relevant chunks retrieved in top 5, averaged over questions.",
+                "mrr_at_10": "Reciprocal rank of first relevant chunk, averaged over questions.",
+                "ndcg_at_10": "NDCG using all relevant chunks, cutoff 10."
             },
+            "metrics": metrics,
             "question_results": question_results
-        },
-        file,
-        indent=4
+        }, file, indent=4)
+
+    print(f"Saved: {output_file}")
+
+    return metrics
+
+
+# --------------------------------------------------
+# 6. Evaluate all three models
+# --------------------------------------------------
+
+comparison = {}
+
+for model_name, model_path in MODELS.items():
+    comparison[model_name] = evaluate_model(
+        model_name,
+        model_path
     )
 
-print(f"\nDetailed results saved to: {output_file}")
+
+# --------------------------------------------------
+# 7. Save combined comparison
+# --------------------------------------------------
+
+comparison_file = RESULTS_DIR / "model_comparison_token350.json"
+
+with open(comparison_file, "w", encoding="utf-8") as file:
+    json.dump(comparison, file, indent=4)
+
+
+# --------------------------------------------------
+# 8. Display final comparison
+# --------------------------------------------------
+
+print("\n" + "=" * 65)
+print("RERANKER MODEL COMPARISON")
+print("=" * 65)
+
+print(
+    f"{'Model':<25}"
+    f"{'Recall@5':>12}"
+    f"{'MRR@10':>12}"
+    f"{'NDCG@10':>12}"
+)
+
+print("-" * 65)
+
+for model_name, metrics in comparison.items():
+    print(
+        f"{model_name:<25}"
+        f"{metrics['recall_at_5']:>12.4f}"
+        f"{metrics['mrr_at_10']:>12.4f}"
+        f"{metrics['ndcg_at_10']:>12.4f}"
+    )
+
+print("\nComparison saved to:", comparison_file)

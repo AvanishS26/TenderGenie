@@ -13,7 +13,7 @@ from torch.utils.data import DataLoader
 BASE_DIR = Path(__file__).resolve().parents[1]
 
 TRAIN_FILE = BASE_DIR / "data" / "train_pairs.jsonl"
-MODEL_DIR = BASE_DIR / "models" / "fine_tuned_reranker"
+MODEL_DIR = BASE_DIR / "models" / "fine_tuned_reranker_token350"
 
 BASE_MODEL = "cross-encoder/ms-marco-MiniLM-L-6-v2"
 
