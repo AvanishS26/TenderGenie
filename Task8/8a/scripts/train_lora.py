@@ -58,7 +58,6 @@ class TenderDataset(Dataset):
     def __len__(self):
         return len(self.examples)
 
-    
     def __getitem__(self, index):
 
         example = self.examples[index]
@@ -95,7 +94,6 @@ class TenderDataset(Dataset):
             add_generation_prompt=False
         )
 
-        # Convert BatchEncoding or tensor-like results to Python lists.
         if hasattr(prompt_ids, "input_ids"):
             prompt_ids = prompt_ids.input_ids
 
@@ -108,7 +106,6 @@ class TenderDataset(Dataset):
         if isinstance(full_ids, torch.Tensor):
             full_ids = full_ids.tolist()
 
-        # Handle a possible single-item batch dimension.
         if prompt_ids and isinstance(prompt_ids[0], list):
             prompt_ids = prompt_ids[0]
 
@@ -120,6 +117,7 @@ class TenderDataset(Dataset):
 
         # Truncate while preserving the answer.
         if len(full_ids) > MAX_LENGTH:
+
             excess = len(full_ids) - MAX_LENGTH
 
             if excess >= len(prompt_ids):
@@ -141,7 +139,6 @@ class TenderDataset(Dataset):
             "attention_mask": [1] * len(full_ids),
             "labels": labels
         }
-
 
 
 def collate_batch(batch):
@@ -254,7 +251,7 @@ training_losses = []
 print("\nStarting LoRA training...")
 
 
-# 7. Training loop
+# 7. Training loop with corrected timing
 
 for epoch in range(EPOCHS):
 
@@ -268,6 +265,16 @@ for epoch in range(EPOCHS):
 
     for batch_index, batch in enumerate(train_loader):
 
+        # Start timer before the first forward pass
+        # of each gradient accumulation group.
+        is_group_start = (
+            batch_index % GRADIENT_ACCUMULATION == 0
+        )
+
+        if is_group_start:
+            torch.cuda.synchronize()
+            step_start_time = time.perf_counter()
+
         batch = {
             key: value.to(device)
             for key, value in batch.items()
@@ -279,8 +286,8 @@ for epoch in range(EPOCHS):
         if answer_tokens == 0:
             raise ValueError("Batch contains no answer tokens.")
 
+        # Forward pass
         outputs = model(**batch)
-
         loss = outputs.loss
 
         epoch_loss_sum += loss.item() * answer_tokens
@@ -296,6 +303,7 @@ for epoch in range(EPOCHS):
             number_batches - group_start
         )
 
+        # Backward pass
         scaler.scale(loss / group_size).backward()
 
         is_update_step = (
@@ -305,18 +313,17 @@ for epoch in range(EPOCHS):
 
         if is_update_step:
 
-            torch.cuda.synchronize()
-            start_time = time.perf_counter()
-
+            # Optimizer update
             scaler.step(optimizer)
             scaler.update()
             optimizer.zero_grad()
 
+            # Wait for all queued GPU operations to finish.
             torch.cuda.synchronize()
 
-            step_times.append(
-                time.perf_counter() - start_time
-            )
+            # Record complete training step duration.
+            step_time = time.perf_counter() - step_start_time
+            step_times.append(step_time)
 
     average_loss = epoch_loss_sum / epoch_tokens
     training_losses.append(average_loss)
@@ -366,12 +373,18 @@ average_step_time = (
     if step_times else 0
 )
 
+total_training_time = sum(step_times)
+
 print("\n========== LoRA RESULTS ==========")
 
 print("Trainable parameters:", trainable_params)
 print("Total parameters:", total_params)
+
 print(f"Peak GPU memory: {peak_memory_gb:.3f} GB")
-print(f"Average optimizer step time: {average_step_time:.4f} seconds")
+print(f"Average training step time: {average_step_time:.4f} seconds")
+print(f"Total measured training time: {total_training_time:.2f} seconds")
+print(f"Number of measured training steps: {len(step_times)}")
+
 print(f"Final training loss: {training_losses[-1]:.4f}")
 print(f"Validation loss: {validation_loss:.4f}")
 
@@ -386,7 +399,10 @@ results = {
     "trainable_parameters": trainable_params,
     "total_parameters": total_params,
     "peak_gpu_memory_gb": peak_memory_gb,
-    "average_optimizer_step_time_seconds": average_step_time,
+    "average_training_step_time_seconds": average_step_time,
+    "total_measured_training_time_seconds": total_training_time,
+    "number_of_training_steps": len(step_times),
+    "step_times_seconds": step_times,
     "training_losses": training_losses,
     "validation_loss": validation_loss,
     "epochs": EPOCHS,
